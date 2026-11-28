@@ -418,10 +418,20 @@ function applySiteAppearance(profile = {}) {
     root.style.setProperty('--theme-primary-dark', palette.dark);
   }
   window.SolarThemes?.syncChrome();
+  document.dispatchEvent(new Event('extra-site-appearance'));
 }
 
 function renderSite() {
   const p = site.profile || {}; const theme = site.theme || {};
+  document.querySelectorAll('.author-card').forEach(card => {
+    card.querySelector('strong').textContent = p.author_card_name || '星屿编辑部';
+    card.querySelector('img').src = p.author_card_avatar || '/brand.svg';
+    const email = card.querySelector('[data-author-email]');
+    if (email) {
+      email.hidden = !p.author_contact_email;
+      if (p.author_contact_email) email.href = 'mailto:' + encodeURI(p.author_contact_email);
+    }
+  });
   turnstileSiteKey = site.turnstile_sitekey || '';
   document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
   SolarThemes.apply(theme, language);
@@ -739,6 +749,7 @@ function bindFavoriteButtons(root = document) {
 function safeHttpUrl(value) { return /^https?:\/\//i.test(String(value || '')) ? String(value) : ''; }
 function safePostCoverUrl(value) {
   const url = String(value || '');
+  if (/^\/demo\/art\/[a-z0-9-]+\.webp$/.test(url)) return url;
   return /^\/uploads\/[a-f0-9]{32}\.(?:jpg|jpeg|png|gif|webp)$/i.test(url) ? url : safeHttpUrl(url);
 }
 function safeSupportImageUrl(value) {
@@ -1558,6 +1569,97 @@ function bindCommentActions(data, post, threadSelector = '#comment-thread', coun
     renderCommentThread(data, post, { preserveScroll: true, threadSelector, countSelector, paginationSelector });
   });
 }
+async function renderRecentStories(card) {
+  const list = card.querySelector('ul');
+  try {
+    const response = await fetch('/rss.xml');
+    if (!response.ok) throw new Error();
+    const feed = new DOMParser().parseFromString(await response.text(), 'application/xml');
+    if (!feed.querySelector('channel')) throw new Error();
+    for (const item of [...feed.querySelectorAll('channel > item')].slice(0, 5)) {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      const url = new URL(item.querySelector('link').textContent, location.origin);
+      if (!url.pathname.startsWith('/post/')) continue;
+      link.href = url.pathname;
+      const thumb = document.createElement('img');
+      const fallback = '/brand.svg';
+      const media = item.getElementsByTagNameNS('http://search.yahoo.com/mrss/', 'thumbnail')[0];
+      thumb.alt = '';
+      thumb.width = 80;
+      thumb.height = 54;
+      thumb.loading = 'lazy';
+      const cover = safePostCoverUrl(media?.getAttribute('url'));
+      thumb.classList.toggle('default-cover', !cover);
+      thumb.addEventListener('error', () => {
+        thumb.classList.add('default-cover');
+        thumb.src = fallback;
+      }, {once:true});
+      thumb.src = cover || fallback;
+      const title = document.createElement('span');
+      title.textContent = item.querySelector('title').textContent;
+      link.append(thumb,title);
+      row.append(link);
+      list.append(row);
+    }
+    if (!list.childElementCount) card.hidden = true;
+  } catch {
+    list.remove();
+    const more = document.createElement('a');
+    more.href = '/articles';
+    more.textContent = text('查看全部文章','Browse all stories');
+    card.append(more);
+  }
+}
+let articleCopyTimer;
+let articleCopyExitTimer;
+function notifyArticleCopy() {
+  let toast = document.getElementById('article-copy-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'article-copy-toast';
+    toast.setAttribute('role','status');
+    document.body.append(toast);
+  }
+  toast.textContent = '复制成功，复制和转载请标注本文地址';
+  clearTimeout(articleCopyTimer);
+  clearTimeout(articleCopyExitTimer);
+  toast.classList.remove('is-leaving');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && document.body.dataset.uiMotion !== 'reduced') {
+    articleCopyExitTimer = setTimeout(() => toast.classList.add('is-leaving'), 2800);
+  }
+  articleCopyTimer = setTimeout(() => toast.remove(), 3000);
+}
+document.addEventListener('copy', event => {
+  if (event.defaultPrevented || document.body.dataset.page !== 'article' ||
+      event.target.closest?.('input,textarea,[contenteditable="true"]')) return;
+  const selection = window.getSelection();
+  const content = document.querySelector('#article-page .article-content');
+  if (content && selection?.rangeCount && !selection.isCollapsed &&
+      selection.getRangeAt(0).intersectsNode(content)) notifyArticleCopy();
+});
+let articleSidebarObserver;
+function alignRecentStories(page,main,sidebar) {
+  articleSidebarObserver?.disconnect();
+  const header = document.querySelector('header.topbar');
+  const content = main.querySelector(':scope > .article-content');
+  if (!content) return;
+  function measure() {
+    if (!sidebar.getClientRects().length) return;
+    const height = Math.ceil(content.getBoundingClientRect().bottom - main.getBoundingClientRect().top);
+    sidebar.style.setProperty('--article-header-edge', Math.max(0,header.getBoundingClientRect().bottom) + 'px');
+    sidebar.style.setProperty('--article-body-height', Math.max(0,height) + 'px');
+  }
+  articleSidebarObserver = new ResizeObserver(measure);
+  // Images, translated text and wrapped toolbars can change the end of the story.
+  for (const element of main.children) {
+    articleSidebarObserver.observe(element);
+    if (element === content) break;
+  }
+  articleSidebarObserver.observe(header);
+  articleSidebarObserver.observe(page.querySelector('.article-content-layout'));
+  measure();
+}
 let articleTocObserver = null;
 function setupArticleToc(container, toc) {
   if (!container || !toc) return;
@@ -1653,11 +1755,48 @@ async function renderPostPage(identifier, cached = null) {
   toc.className = 'article-toc surface';
   const contentLayout = document.createElement('div');
   contentLayout.className = 'article-content-layout';
-  contentLayout.append(articleMain, toc);
+  const sidebar = document.createElement('div');
+  sidebar.className = 'article-sidebar';
+  const stack = document.createElement('div');
+  stack.className = 'article-sidebar-stack';
+  sidebar.append(stack);
+  stack.append(toc);
+  const authorCard = document.querySelector('.home-feed-sidebar > .author-card');
+  if (authorCard) {
+    const support = authorCard.cloneNode(true);
+    support.classList.add('article-support');
+    support.setAttribute('aria-label', text('打赏作者','Support the author'));
+    const action = document.createElement('a');
+    action.className = 'filled-button';
+    action.href = '/support';
+    action.textContent = text('打赏作者','Support the author');
+    const nav = support.querySelector('nav');
+    const email = nav.querySelector('[data-author-email]');
+    const about = nav.querySelector('a[href="/about"]');
+    nav.className = 'article-author-actions';
+    nav.replaceChildren(action,email,about);
+    const articleTitle = document.createElement('p');
+    articleTitle.className = 'author-story-title';
+    const license = document.createElement('a');
+    license.href = 'https://creativecommons.org/licenses/by-nc-sa/4.0/';
+    license.rel = 'license';
+    license.textContent = 'CC BY-NC-SA 4.0';
+    articleTitle.append(license, text(' 许可协议',' license'));
+    nav.before(articleTitle);
+    articleMain.querySelector(':scope > .comments').before(support);
+  }
+  const recent = document.createElement('section');
+  recent.className = 'recent-stories surface';
+  recent.innerHTML = '<h2></h2><ul></ul>';
+  recent.querySelector('h2').textContent = text('最近发布','Latest stories');
+  stack.append(recent);
+  renderRecentStories(recent);
+  contentLayout.append(articleMain, sidebar);
   const readingSurface = document.createElement('div');
   readingSurface.className = 'article-reading-surface';
   readingSurface.append(titleBlock, contentLayout);
   page.append(hero, readingSurface);
+  alignRecentStories(page,articleMain,sidebar);
   setupArticleToc(articleMain, toc);
   page.querySelector('.comment-form textarea').value = draft;
   if (pendingCommentImageUrls.length) {
@@ -2873,23 +3012,72 @@ window.onhashchange = () => { const route = location.hash.slice(1).split('?')[0]
 function setupBackToTop() {
   const button = $('#back-to-top');
   if (!button) return;
+  const dock = document.createElement('div');
+  dock.className = 'page-action-dock';
+  const settings = document.createElement('details');
+  settings.className = 'visitor-settings';
+  settings.innerHTML = '<summary aria-label="页面外观">⚙</summary><div></div>';
+  const controls = settings.querySelector('div');
+  const groups = {
+    Width:['版心宽度',[['standard','标准'],['focus','紧凑'],['wide','宽']]],
+    Density:['信息密度',[['comfortable','舒适'],['compact','紧凑']]],
+    Cards:['卡片风格',[['tonal','平面'],['elevated','浮起'],['outlined','描边']]],
+    Motion:['动效',[['full','标准'],['reduced','减弱']]],
+  };
+  let prefs = {};
+  try { prefs = JSON.parse(localStorage.getItem('extra-appearance') || '{}') || {}; } catch {}
+  function applyPreferences() {
+    for (const [key,[,values]] of Object.entries(groups)) {
+      if (values.some(([value]) => value === prefs[key])) document.body.dataset['ui'+key] = prefs[key];
+    }
+  }
+  for (const [key,[title,values]] of Object.entries(groups)) {
+    const label=document.createElement('label'),select=document.createElement('select');
+    label.append(title,select);
+    select.add(new Option('站点默认',''));
+    values.forEach(([value,name])=>select.add(new Option(name,value)));
+    select.value=prefs[key] || '';
+    select.onchange=()=>{
+      prefs[key]=select.value;
+      try { localStorage.setItem('extra-appearance',JSON.stringify(prefs)); } catch {}
+      applySiteAppearance(site.profile || {});
+    };
+    controls.append(label);
+  }
+  document.addEventListener('extra-site-appearance',applyPreferences);
+  applyPreferences();
+  dock.append(settings);
+  button.before(dock);
+  dock.append(button);
+  const footer = document.querySelector('.footer-bottom');
+  const notice = document.querySelector('#cookie-consent');
   let frame = 0;
-  const update = () => {
+  function update() {
     frame = 0;
-    button.classList.toggle('visible', window.scrollY > Math.max(420, window.innerHeight * 0.6));
-    const footer = document.querySelector('.footer-bottom');
-    const overlap = footer ? Math.max(0, innerHeight - footer.getBoundingClientRect().top) : 0;
-    const lift = overlap ? Math.min(overlap + 16, innerHeight - button.offsetHeight - 32) : 0;
-    button.style.setProperty('--footer-button-lift', `${Math.max(0, lift)}px`);
-
+    const visible = window.scrollY > Math.max(420, innerHeight * .6);
+    button.classList.toggle('visible', visible);
+    dock.classList.toggle('has-top', visible);
+    const bounds = dock.getBoundingClientRect();
+    let clearance = footer ? innerHeight - footer.getBoundingClientRect().top + 12 : 0;
+    if (notice && notice.offsetHeight) {
+      const rect = notice.getBoundingClientRect();
+      if (rect.left < bounds.right && rect.right > bounds.left) {
+        clearance = Math.max(clearance, innerHeight - rect.top + 12);
+      }
+    }
+    dock.style.setProperty('--dock-clearance', Math.max(0,Math.min(clearance,innerHeight - 165)) + 'px');
+    dock.style.setProperty('--return-size', button.offsetHeight + 'px');
+  }
+  function schedule() { if (!frame) frame = requestAnimationFrame(update); }
+  window.addEventListener('scroll', schedule, {passive:true});
+  window.addEventListener('resize', schedule);
+  const sizes = new ResizeObserver(schedule);
+  for (const el of [document.body,button,footer,notice].filter(Boolean)) sizes.observe(el);
+  if (notice) new MutationObserver(schedule).observe(notice,{attributes:true,attributeFilter:['class','hidden']});
+  button.onclick = () => {
+    document.querySelector('#tag-filter')?.scrollTo({top:0,behavior:'instant'});
+    window.scrollTo({top:0,behavior:(document.body.dataset.uiMotion==='reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'instant' : 'smooth'});
   };
-  const scheduleUpdate = () => {
-    if (!frame) frame = requestAnimationFrame(update);
-  };
-  window.addEventListener('scroll', scheduleUpdate, { passive: true });
-  window.addEventListener('resize', scheduleUpdate, { passive: true });
-  new ResizeObserver(scheduleUpdate).observe(document.body);
-  button.onclick = () => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   update();
 }
 setupBackToTop();

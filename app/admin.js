@@ -1526,18 +1526,18 @@ $('#qr-file-input').onchange = async () => {
   if (!file || !qrUploadTarget) return;
   const status = $('#qr-upload-status');
   status.classList.remove('error', 'success');
-  status.textContent = '正在上传收款码…';
+  status.textContent = '正在上传图片…';
   const body = new FormData();
   body.append('file', file);
   try {
     const response = await fetch('/api/uploads', { method: 'POST', body });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || '收款码上传失败');
+    if (!response.ok) throw new Error(data.error || '图片上传失败');
     $(`#site-profile-form [name="${qrUploadTarget}"]`).value = data.url;
-    status.textContent = '收款码已上传，请保存访客页内容使其公开。';
+    status.textContent = '图片已上传，请保存访客页内容。';
     status.classList.add('success');
   } catch (error) {
-    status.textContent = error.message || '收款码上传失败';
+    status.textContent = error.message || '图片上传失败';
     status.classList.add('error');
   } finally {
     $('#qr-file-input').value = '';

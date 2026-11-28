@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>运行状态 · Material Extra</title><style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;background:Canvas;color:CanvasText;font:16px/1.6 system-ui,sans-serif}main{margin:48px auto;width:min(840px,calc(100% - 32px))}a{color:inherit}header,article{padding:22px;border-radius:20px;background:color-mix(in srgb,#579477 10%,Canvas);border:1px solid color-mix(in srgb,CanvasText 14%,Canvas)}header{margin:16px 0}h1,p{margin:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}b{display:block;font-size:24px;font-variant-numeric:tabular-nums}small{font-size:13px}button{margin:18px 0;padding:8px 18px;border-radius:18px;font:inherit;cursor:pointer}
+</style></head><body><main><a href="/">← 返回首页</a><header><h1>应用运行状态</h1><p id="health" role="status">正在检查…</p></header><div class="grid"><article>应用运行时长<b id="up">—</b></article><article>请求往返耗时<b id="rtt">—</b></article><article>最近检查<b id="checked">—</b></article><article id="load-card" hidden>平均负载（1 / 5 / 15 分钟）<b id="load">—</b></article></div><button type="button" id="refresh">刷新状态</button> <small>每 15 秒更新</small></main><script>
+const get=id=>document.getElementById(id);
+async function refresh(){
+  if(get('refresh').disabled)return;
+  get('refresh').disabled=true;
+  try{
+    const start=performance.now();
+    const response=await fetch('/api/server/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    get('health').textContent='应用在线';
+    get('up').textContent=Math.floor(data.service_uptime_seconds/3600)+' 小时 '+Math.floor(data.service_uptime_seconds%3600/60)+' 分';
+    get('rtt').textContent=Math.round(performance.now()-start)+' ms';
+    get('checked').textContent=new Date(data.checked_at).toLocaleTimeString();
+    get('load-card').hidden=!Array.isArray(data.load);
+    if(data.load)get('load').textContent=data.load.join(' / ');
+  }catch{get('health').textContent='暂时无法获取状态';get('rtt').textContent='—'}
+  finally{get('refresh').disabled=false}
+}
+get('refresh').onclick=refresh;refresh();setInterval(()=>{if(!document.hidden)refresh()},15000);
+</script></body></html>

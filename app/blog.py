@@ -6,6 +6,7 @@ import hmac
 import html
 import http.cookies
 import io
+import xml.etree.ElementTree as ET
 from email import policy
 from email.parser import BytesParser
 from email.utils import formatdate
@@ -27,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageOps, UnidentifiedImageError
 from urllib import request as urllib_request
-from urllib.parse import parse_qs, unquote, urlencode, urlparse
+from urllib.parse import quote, parse_qs, unquote, urlencode, urlparse
 from content_catalog import CatalogError, minecraft_catalog, minecraft_version, mirror_catalog, mirror_probe
 from solar_themes import get_theme, theme_catalog, THEME_BY_KEY
 
@@ -197,11 +198,39 @@ def is_visible(post):
 
 
 def seed_posts():
-    stamp = now_iso()
-    return [
-        {"id": "welcome", "slug": "welcome", "title": "欢迎来到星屿", "excerpt": "这里收录一些灵感、阅读札记和正在尝试的小项目。", "content": "<p>欢迎来到星屿笔记。</p><p>这是一篇演示文章。你可以在管理台中替换标题、封面、分类和正文，再发布自己的内容。</p>", "format": "html", "tags": ["随笔", "入门"], "category": "随笔", "author": "星屿作者", "published": True, "created_at": stamp, "updated_at": stamp, "published_at": stamp, "scheduled_at": "", "views": 0, "likes": 0, "liked_by": []},
-        {"id": "field-notes", "slug": "field-notes", "title": "把灵感整理成可执行的计划", "excerpt": "一个简短的示例，展示文章列表、标签和归档的呈现方式。", "content": "<p>先记录问题，再把它拆成几个可以验证的小步骤。</p><p>这篇虚构内容只用于演示模板。实际部署时，请在管理台编辑并替换全部示例文字。</p>", "format": "html", "tags": ["计划", "记录"], "category": "创作", "author": "星屿作者", "published": True, "created_at": stamp, "updated_at": stamp, "published_at": stamp, "scheduled_at": "", "views": 0, "likes": 0, "liked_by": []},
-    ]
+    source = json.loads((STATIC_DIR / "demo" / "stories.json").read_text(encoding="utf-8"))
+    posts = []
+    for row in source:
+        stamp = row["date"] + "T08:00:00+00:00"
+        content = "".join("<h2>" + html.escape(h) + "</h2><p>" + html.escape(p) + "</p>" for h,p in row["sections"])
+        posts.append({"id":row["slug"], "slug":row["slug"], "title":row["title"], "excerpt":row["excerpt"],
+                      "content":content, "format":"html", "tags":[row["tag"]], "category":row["tag"], "author":"星屿编辑部",
+                      "cover_url":"/demo/" + row["cover"], "published":True, "carousel":len(posts)<3,
+                      "published_at":stamp, "created_at":stamp, "updated_at":stamp, "scheduled_at":"",
+                      "likes":0, "views":0, "liked_by":[]})
+    return posts
+
+def make_rss(profile, posts):
+    media = "http://search.yahoo.com/mrss/"
+    ET.register_namespace("media", media)
+    root = ET.Element("rss", version="2.0")
+    channel = ET.SubElement(root, "channel")
+    for key, value in [("title", profile["name"]), ("link", PUBLIC_BASE_URL + "/"), ("description", profile.get("bio") or profile["name"])]:
+        ET.SubElement(channel, key).text = value
+    def published(post):
+        value = parse_time(post.get("published_at") or post.get("created_at"))
+        if value is None: return datetime(1970, 1, 1, tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    for post in sorted(posts, key=published, reverse=True)[:50]:
+        item = ET.SubElement(channel, "item")
+        url = PUBLIC_BASE_URL + "/post/" + quote(post.get("slug") or post["id"],safe="")
+        for key,value in [("title",post["title"]),("link",url),("description",post.get("excerpt","")),("pubDate",formatdate(published(post).timestamp(),usegmt=True))]:
+            ET.SubElement(item,key).text = value
+        ET.SubElement(item,"guid",isPermaLink="false").text = post["id"]
+        cover = post.get("cover_url") or ""
+        if cover.startswith(("/uploads/","/demo/art/")): cover = PUBLIC_BASE_URL + cover
+        if cover.startswith(("https://","http://")): ET.SubElement(item,"{"+media+"}thumbnail",url=cover)
+    return ET.tostring(root,encoding="utf-8",xml_declaration=True)
 
 
 FRIEND_CATALOG = load_friend_catalog()
@@ -233,6 +262,7 @@ def default_state():
         "support_note_en": "Support is entirely optional. Thank you for your support.",
         "alipay_qr_url": "", "wechat_qr_url": "", "paypal_url": PAYPAL_DONATION_URL,
         "donation_asset_version": "no-recipient-2026-11-04",
+        "author_card_name": "星屿编辑部", "author_card_avatar": "/brand.svg", "author_contact_email": "",
         "logo_url": "/brand.svg", "avatar_url": "", "social_links": []},
         "users": [], "comments": [], "reports": [], "moderation_log": [],
         "friend_links": [dict(item) for item in FRIEND_CATALOG],
@@ -1193,13 +1223,13 @@ def server_runtime_status():
     try:
         load_1m, load_5m, load_15m = os.getloadavg()
     except (OSError, AttributeError):
-        load_1m = load_5m = load_15m = 0
+        load_1m = load_5m = load_15m = None
     return {
         "status": "online",
         "uptime_seconds": int(uptime_seconds),
         "boot_time": datetime.fromtimestamp(now - uptime_seconds, timezone.utc).isoformat(timespec="seconds") if uptime_seconds else "",
         "service_uptime_seconds": int(max(0, now - APP_STARTED_AT)),
-        "load": [round(value, 2) for value in (load_1m, load_5m, load_15m)],
+        "load": [round(value, 2) for value in (load_1m, load_5m, load_15m)] if load_1m is not None else None,
         "checked_at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
     }
 
@@ -1584,6 +1614,17 @@ class BlogHandler(BaseHTTPRequestHandler):
             if not pending or pending.get("provider") != clean(query.get("provider", [""])[0]):
                 return self.oauth_error_redirect("binding_expired")
             return self.send_index("oauth-bind") if not self.admin_port else self.send_error(404)
+        if re.fullmatch(r"/demo/art/[a-z0-9-]+\.webp",parsed.path):
+            return self.send_file(parsed.path[1:])
+        if parsed.path == "/server": return self.send_file("server.html")
+        if parsed.path == "/rss.xml":
+            raw = make_rss(state["profile"], self.visible_posts(state))
+            self.send_response(200)
+            self.send_header("Content-Type","application/rss+xml; charset=utf-8")
+            self.send_header("Content-Length",str(len(raw)))
+            self.end_headers()
+            if self.command != "HEAD": self.wfile.write(raw)
+            return
         if parsed.path == "/api/server/status":
             return self.send_json(server_runtime_status())
         if self.admin_port and parsed.path in ("/", "/index.html"): return self.send_file("admin.html")
@@ -2316,7 +2357,12 @@ class BlogHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/admin/profile":
             if not self.require_admin(): return
             with LOCK:
-                state = load_state(); keys = ("name", "name_en", "eyebrow", "eyebrow_en", "subtitle", "subtitle_en", "bio", "bio_en", "hero_cta", "hero_cta_en", "posts_eyebrow", "posts_heading", "posts_heading_en", "about_eyebrow", "about_eyebrow_en", "about_heading", "about_heading_en", "about_name", "about_name_en", "about_dialog_kicker", "about_dialog_kicker_en", "about_dialog_status", "about_dialog_status_en", "about_dialog_idle", "about_dialog_idle_en", "about_dialog_hint", "about_dialog_hint_en", "about_dialogues_zh", "about_dialogues_en", "about_body", "about_body_en", "location", "copyright", "footer_note", "footer_note_en", "logo_url", "avatar_url", "social_links", "support_eyebrow", "support_eyebrow_en", "support_title", "support_title_en", "support_body", "support_body_en", "support_note", "support_note_en", "alipay_qr_url", "wechat_qr_url", "paypal_url", "donation_asset_version", "ui_palette", "ui_accent", "ui_width", "ui_width_custom", "ui_corner", "ui_corner_custom", "ui_card_style", "ui_density", "ui_hero_layout", "ui_motion")
+                if "author_card_name" in payload and not 1 <= len(clean(payload["author_card_name"])) <= 48:
+                    return self.send_json({"error":"请输入 1 至 48 个字符的作者名字"},400)
+                avatar = payload.get("author_card_avatar")
+                if avatar is not None and avatar != "/brand.svg" and not re.fullmatch(r"/uploads/[0-9a-f]{32}\.(?:png|jpe?g|gif|webp)",clean(avatar)):
+                    return self.send_json({"error":"请选择上传的头像"},400)
+                state = load_state(); keys = ("author_card_name","author_card_avatar","author_contact_email","name", "name_en", "eyebrow", "eyebrow_en", "subtitle", "subtitle_en", "bio", "bio_en", "hero_cta", "hero_cta_en", "posts_eyebrow", "posts_heading", "posts_heading_en", "about_eyebrow", "about_eyebrow_en", "about_heading", "about_heading_en", "about_name", "about_name_en", "about_dialog_kicker", "about_dialog_kicker_en", "about_dialog_status", "about_dialog_status_en", "about_dialog_idle", "about_dialog_idle_en", "about_dialog_hint", "about_dialog_hint_en", "about_dialogues_zh", "about_dialogues_en", "about_body", "about_body_en", "location", "copyright", "footer_note", "footer_note_en", "logo_url", "avatar_url", "social_links", "support_eyebrow", "support_eyebrow_en", "support_title", "support_title_en", "support_body", "support_body_en", "support_note", "support_note_en", "alipay_qr_url", "wechat_qr_url", "paypal_url", "donation_asset_version", "ui_palette", "ui_accent", "ui_width", "ui_width_custom", "ui_corner", "ui_corner_custom", "ui_card_style", "ui_density", "ui_hero_layout", "ui_motion")
                 for key in keys:
                     if key in payload: state["profile"][key] = payload[key] if key == "social_links" else clean(payload[key])[:500]
                 save_state(state)

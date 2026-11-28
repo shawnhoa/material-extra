@@ -5,13 +5,29 @@
 一个基于 Material 3 的个人内容站点模板，包含访客网站、独立管理端和轻量 Python 服务端。首页是一套「品牌舞台」：站点标志被画成舞台中心的小屋，二十四节气与传统／世界节日共 36 套场景围绕它重新编排，小屋会呼吸、眨眼、左右环顾。界面与数据均为该主题框架的演示内容，不包含原部署实例的文章、用户、图片、账号、接口地址或服务器配置。
 
 <p align="center">
-  <a href="https://github.com/shawnhoa/material-extra/releases/tag/v0.1.6">下载 v0.1.6</a> ·
+  <a href="https://github.com/shawnhoa/material-extra/releases/tag/v0.2.0">下载 v0.2.0</a> ·
   <a href="https://github.com/shawnhoa/material-extra">源代码</a>
 </p>
 
 ## 预览
 
-线上部署示例：[站点所有者的实例](https://shawnho.top/)。该站点内容与本仓库无关，不会被复制到演示数据中。仓库预览图展示的是该主题架构的演示界面。
+**[打开 GitHub Pages 在线模板](https://shawnhoa.github.io/material-extra/)** · [模板源码](app/demo/) · [示例文章](https://shawnhoa.github.io/material-extra/tide-table.html)
+
+在线版是一份可以直接托管的静态刊物「星屿手记」。六篇原创文章配有六幅原创风景插画，包含首页搜索、独立文章页、封面推荐列表、目录、明暗主题、复制提示和 RSS。访客浏览模板时，文章和图片都从同一个 Pages 站点加载。
+
+### 发布你自己的 Pages 站点
+
+1. Fork 仓库，修改 [stories.json](app/demo/stories.json) 中的标题、日期、分类、封面和段落，图片放入 [art](app/demo/art/)。
+2. 在仓库根目录运行下面的命令，生成首页、文章页和指向你站点的 RSS。预览时用浏览器打开本机 8000 端口。
+
+   ```sh
+   python scripts/build-pages.py --base-url https://YOUR-ACCOUNT.github.io/YOUR-REPO/
+   python -m http.server 8000 --directory app/demo
+   ```
+
+3. 提交生成的文件，在本地运行 `git subtree push --prefix app/demo origin gh-pages`。进入仓库 **Settings → Pages → Deploy from a branch**，选择 **gh-pages / (root)**。之后每次更新文章，重复生成和推送即可。
+
+需要登录、评论、后台编辑及图片上传时，使用下文的 Python 或 Docker 自托管版。两种版本的初始文章来自同一份公开示例。已有自托管站点升级时沿用原有数据目录。
 
 ![桌面端演示](./docs/images/demo-desktop.png)
 
@@ -100,10 +116,6 @@ docs/images/         README 预览图
 scripts/             语法检查与发布打包脚本
 ```
 
-## 生产部署实例
-
-本主题的部署实例可由项目所有者自行引用真实站点与截图。该站点仅作为外观和部署参考，任何站点专属文字、接口、图片与用户数据都不属于本模板。
-
 ## 故障排查
 
 - **Windows 双击 `run.ps1` 没反应或提示“禁止运行脚本”**：改用 `run.cmd`，或执行 `powershell -ExecutionPolicy Bypass -File .\run.ps1`。下载来的脚本会被系统标记为“网络来源”，属于正常安全限制。
@@ -113,6 +125,13 @@ scripts/             语法检查与发布打包脚本
 - **数据在哪里**：全部位于 `data/blog.json`（容器部署时为挂载的数据目录），升级前请备份该目录。
 
 ## 版本
+
+### v0.2.0
+
+- 新增可独立部署的 GitHub Pages 静态刊物，包含原创文章、原创封面与 RSS 生成脚本。
+- 自托管文章页新增五篇带封面的最近文章、跟随阅读并在正文末尾停下的侧栏、作者支持卡和 CC BY-NC-SA 4.0 许可链接。
+- 复制正文后显示主题色提示，约三秒自动淡出。竖屏隐藏阅读侧栏，轮播箭头在悬停时出现。
+- 作者卡名字、头像和公开联系邮箱可在管理页配置；新增运行状态页与访客外观设置。发布时将 `PUBLIC_BASE_URL` 设置为自己的公开地址，使订阅链接指向正确域名。
 
 ### v0.1.6
 
@@ -159,4 +178,4 @@ scripts/             语法检查与发布打包脚本
 
 ## License
 
-代码采用 MIT License。第三方字体、图标和依赖仍受各自许可约束，详见其上游项目。
+代码采用 MIT License。随本版提供的六篇示例文章及其六幅封面插画按 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 提供，署名为「Material Extra 示例编辑部」。第三方字体、图标和依赖仍受各自许可约束，详见其上游项目。

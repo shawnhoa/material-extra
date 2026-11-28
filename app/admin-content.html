@@ -53,7 +53,8 @@
         </section>
         <form id="site-profile-form" class="surface editor-form hidden">
           <h2>博客主信息与访客页面内容</h2>
-          <div class="form-grid">
+          <fieldset><legend>文章作者卡</legend><div class="form-grid"><label>显示名字<input name="author_card_name" maxlength="48" value="星屿编辑部" required></label><label>公开联系邮箱（可留空）<input type="email" name="author_contact_email"></label><label>头像路径<input name="author_card_avatar" value="/brand.svg" readonly></label><button type="button" class="tonal-button" data-qr-target="author_card_avatar">上传作者头像</button></div></fieldset>
+<div class="form-grid">
             <label>中文名称<input name="name"></label><label>英文名称<input name="name_en"></label><label>Logo 图片 URL<input name="logo_url" placeholder="https://…"></label><label>关于页头像 URL<input name="avatar_url" placeholder="https://…"></label>
             <label>中文眉题<input name="eyebrow"></label><label>英文眉题<input name="eyebrow_en"></label><label>中文首页标题<input name="subtitle"></label><label>英文首页标题<input name="subtitle_en"></label>
             <label>中文首页简介<textarea name="bio" rows="3"></textarea></label><label>英文首页简介<textarea name="bio_en" rows="3"></textarea></label><label>中文文章区标题<input name="posts_heading"></label><label>英文文章区标题<input name="posts_heading_en"></label><label>中文关于页眉题<input name="about_eyebrow"></label><label>英文关于页眉题<input name="about_eyebrow_en"></label><label>中文关于页称呼<input name="about_name"></label><label>英文关于页称呼<input name="about_name_en"></label><label>中文关于页标题<input name="about_heading"></label>
@@ -183,7 +184,7 @@
     <div class="cover-crop-actions"><button class="text-button" id="cancel-post-cover-crop" type="button" data-no-icon>取消</button><button class="filled-button" id="apply-post-cover-crop" type="button" data-no-icon>裁剪并上传</button></div>
     <p class="save-status" id="post-cover-crop-status" role="status"></p>
   </dialog>
-  <script>window.ADMIN_CONTENT_WORKSPACE=true;</script><script src="/icons.js?v=20261105m"></script><script src="/material-select.js?v=20261104b"></script><script src="/solar.js?v=20261104a"></script><script src="/admin.js?v=20261105-fixed-panes-2"></script>
+  <script>window.ADMIN_CONTENT_WORKSPACE=true;</script><script src="/icons.js?v=20261105m"></script><script src="/material-select.js?v=20261104b"></script><script src="/solar.js?v=20261104a"></script><script src="/admin.js?v=0.2.0"></script>
 </body>
 </html>
 

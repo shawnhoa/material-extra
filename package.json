@@ -1,6 +1,6 @@
 {
   "name": "material-extra",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "private": false,
   "description": "A Material 3 personal publishing site with a seasonal brand stage, visitor app and admin workspace.",
   "license": "MIT",
@@ -15,6 +15,7 @@
   },
   "scripts": {
     "start": "sh run.sh",
+    "pages": "python scripts/build-pages.py",
     "check": "node scripts/check.mjs",
     "package": "node scripts/package-release.mjs"
   },
